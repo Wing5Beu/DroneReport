@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WING 5 - UAS Observation Console (Admin Access)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- RSU Font -->
+    <link href="https://cdn.jsdelivr.net/gh/fontface/rsu/rsu.css" rel="stylesheet">
+    
+    <!-- Leaflet JS & CSS (Map Engine) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <style>
+        body { 
+            font-family: 'RSU', sans-serif; 
+            letter-spacing: 0.5px;
+        }
+        .input-technical {
+            width: 100%;
+            padding: 0.85rem 1.25rem;
+            border-radius: 1rem;
+            border: 1px solid #E2E8F0;
+            background: #FFFFFF;
+            font-weight: 600;
+            font-size: 1rem;
+            outline: none;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            font-family: 'RSU', sans-serif;
+        }
+        .input-technical:focus {
+            border-color: #2563EB;
+            box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.1);
+        }
+        #map {
+            height: 500px;
+            width: 100%;
+            border-radius: 1.5rem;
+            z-index: 10;
+            border: 4px solid white;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+        }
+        .hidden-tab { display: none; }
+        .tab-active {
+            background-color: white;
+            color: #1e3a8a;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+            transform: scale(1.05);
+        }
+        h1, h2, h3, button { font-weight: 700; }
+        
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        
+        /* Login Modal Glassmorphism */
+        .glass-modal {
+            background: rgba(15, 23, 42, 0.8);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+        }
+
+        /* Marker Pulse Animation for NFZ */
+        .nfz-pulse {
+            stroke-dasharray: 10;
+            animation: dash 30s linear infinite;
+        }
+        @keyframes dash {
+            to { stroke-dashoffset: 1000; }
+        }
+    </style>
+</head>
+<body class="bg-[#F8FAFC] text-[#1E293B] pb-12">
+
+    <!-- Strategic Navbar -->
+    <nav class="bg-[#0F172A] text-white shadow-2xl sticky top-0 z-[1000] border-b border-blue-900/50">
+        <div class="max-w-6xl mx-auto px-6 py-4 flex justify-between items-center">
+            <div class="flex items-center gap-4">
+                <div class="p-2.5 bg-blue-600 rounded-2xl shadow-lg">
+                    <i data-lucide="shield" class="w-7 h-7 text-white"></i>
+                </div>
+                <div>
+                    <h1 class="text-2xl font-bold tracking-tight leading-none uppercase italic">Wing 5 Surveillance</h1>
+                    <p class="text-[10px] text-blue-400 uppercase tracking-widest font-bold mt-1">ระบบรายงานและเฝ้าระวังทางอากาศ กองบิน 5</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-4">
+                <div id="admin-indicator" class="hidden items-center gap-3 bg-slate-800 px-4 py-1.5 rounded-full border border-slate-700">
+                    <div class="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></div>
+                    <span class="text-xs font-bold text-slate-300 uppercase tracking-tighter">Admin Mode</span>
+                    <button onclick="logout()" class="ml-2 text-red-400 hover:text-red-300 transition-colors">
+                        <i data-lucide="log-out" class="w-4 h-4"></i>
+                    </button>
+                </div>
+                <div class="w-10 h-10 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center font-bold text-blue-400 shadow-inner">W5</div>
+            </div>
+        </div>
+    </nav>
+
+    <main class="max-w-6xl mx-auto px-4 py-8">
+        
+        <!-- UI Notifications -->
+        <div id="notification" class="fixed bottom-10 right-10 z-[2000] p-5 rounded-[1.5rem] hidden items-center gap-4 shadow-2xl border bg-white animate-in slide-in-from-bottom duration-300">
+            <div id="notif-icon"></div>
+            <span id="notif-message" class="font-bold text-slate-700 uppercase tracking-tight"></span>
+        </div>
+
+        <!-- Navigation Interface -->
+        <div class="flex p-1.5 bg-slate-200/60 rounded-[1.5rem] w-fit mb-10 mx-auto border border-slate-200 shadow-inner">
+            <button id="btn-report" onclick="switchTab('report')" class="px-12 py-3.5 rounded-xl transition-all duration-300 flex items-center justify-center gap-2 font-bold tab-active">
+                <i data-lucide="plus-circle" class="w-5 h-5"></i> รายงานการพบเห็น
+            </button>
+            <button id="btn-stats" onclick="switchTab('stats')" class="px-12 py-3.5 rounded-xl transition-all duration-300 flex items-center justify-center gap-2 text-slate-500 hover:text-slate-700 font-bold">
+                <i data-lucide="bar-chart-2" class="w-5 h-5"></i> สรุปผลสถิติ (Admin)
+            </button>
+        </div>
+
+        <!-- TAB: REPORT ENTRY -->
+        <div id="tab-report">
+            <div class="bg-white rounded-[2.5rem] shadow-xl border border-slate-100 overflow-hidden mb-8">
+                <div class="p-8 border-b border-slate-50 bg-[#FBFDFF] flex items-center justify-between">
+                    <h2 class="text-2xl font-bold text-slate-800 flex items-center gap-4 uppercase tracking-tighter">
+                        <i data-lucide="drone" class="text-blue-600 w-8 h-8"></i>
+                        รายงานการพบเห็นโดรน หรืออากาศยาน
+                    </h2>
+                </div>
+                
+                <form id="reportForm" class="p-8 md:p-12 space-y-12">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-10">
+                        <!-- Personnel -->
+                        <div class="space-y-6">
+                            <h3 class="text-[12px] font-black text-slate-400 uppercase tracking-[0.3em] flex items-center gap-2 border-b border-slate-100 pb-3">
+                                <i data-lucide="user" class="w-4 h-4 text-blue-600"></i> ข้อมูลผู้แจ้ง
+                            </h3>
+                            <div class="grid grid-cols-2 gap-4">
+                                <input type="text" id="firstName" required placeholder="ชื่อจริง *" class="input-technical">
+                                <input type="text" id="lastName" required placeholder="นามสกุล *" class="input-technical">
+                            </div>
+                            <input type="tel" id="phone" required placeholder="เบอร์โทรศัพท์ *" class="input-technical font-mono">
+                        </div>
+
+                        <!-- Objective Details -->
+                        <div class="space-y-6">
+                            <h3 class="text-[12px] font-black text-slate-400 uppercase tracking-[0.3em] flex items-center gap-2 border-b border-slate-100 pb-3">
+                                <i data-lucide="plane" class="w-4 h-4 text-blue-600"></i> ประเภทอากาศยาน
+                            </h3>
+                            <div class="flex gap-3">
+                                <button type="button" onclick="setCategory('โดรน')" id="cat-drone" class="flex-1 flex items-center justify-center gap-4 p-4 rounded-2xl border-2 transition-all font-bold text-lg border-blue-600 bg-blue-50 text-blue-800 shadow-md">โดรน</button>
+                                <button type="button" onclick="setCategory('อากาศยาน')" id="cat-aircraft" class="flex-1 flex items-center justify-center gap-4 p-4 rounded-2xl border-2 transition-all font-bold text-lg border-slate-100 bg-slate-50 text-slate-400">อากาศยาน</button>
+                            </div>
+                            <div class="grid grid-cols-3 gap-4">
+                                <h3 class="text-[12px] font-black text-slate-400 uppercase tracking-[0.3em] flex items-center gap-2 border-b border-slate-100 pb-3">
+                                <i data-lucide="" class="w-4 h-4 text-blue-600"></i> จำนวน
+                            </h3>
+                                <input type="number" id="count" min="1" value="1" required class="input-technical text-center text-xl font-bold">
+                                <input type="time" id="time" required class="input-technical font-mono text-center col-span-2">
+                            </div>
+                            <input type="date" id="date" required class="input-technical">
+                        </div>
+                    </div>
+
+                    <!-- Mapping Section (Google Hybrid) -->
+                    <div class="space-y-6 pt-6 border-t border-slate-100">
+                        <div class="flex flex-col md:flex-row justify-between items-end gap-4">
+                            <div class="w-full">
+                                <h3 class="text-[12px] font-black text-slate-400 uppercase tracking-[0.3em] flex items-center gap-2 mb-2">
+                                    <i data-lucide="search" class="w-4 h-4 text-blue-600"></i> ค้นหาสถานที่ (Google Maps Search)
+                                </h3>
+                                <div class="flex gap-2">
+                                    <input type="text" id="mapSearch" placeholder="พิมพ์ชื่อสถานที่ เช่น 'อ่าวมะนาว'..." class="input-technical" onkeypress="if(event.key === 'Enter'){event.preventDefault(); searchLocation();}">
+                                    <button type="button" onclick="searchLocation()" class="bg-slate-800 text-white px-6 rounded-xl hover:bg-slate-900 transition-colors">
+                                        <i data-lucide="search" class="w-5 h-5"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <button type="button" onclick="getCurrentLocation()" class="bg-blue-600 text-white px-6 py-3 rounded-xl text-xs font-bold hover:bg-blue-700 transition-all flex items-center gap-2 shadow-lg shadow-blue-500/30 uppercase tracking-widest whitespace-nowrap">
+                                <i data-lucide="crosshair" class="w-4 h-4"></i> ใช้พิกัดปัจจุบัน
+                            </button>
+                        </div>
+
+                        <div class="relative overflow-hidden rounded-[2rem] border-2 border-slate-200">
+                            <div id="map"></div>
+                            
+                            <!-- Tactical Overlay -->
+                            <div class="absolute top-6 left-6 right-6 z-[1000] pointer-events-none">
+                                <div class="bg-[#0F172A]/90 backdrop-blur-md p-5 rounded-[1.5rem] shadow-2xl border border-white/10 flex items-center gap-8 pointer-events-auto max-w-2xl mx-auto lg:mx-0">
+                                    <div class="flex-1">
+                                        <p class="text-[10px] font-bold text-blue-400 uppercase tracking-widest mb-1">Target Latitude</p>
+                                        <input type="text" id="lat" class="bg-transparent border-none p-0 text-sm font-mono font-bold w-full focus:ring-0 text-white" readonly>
+                                    </div>
+                                    <div class="w-px h-10 bg-white/10"></div>
+                                    <div class="flex-1">
+                                        <p class="text-[10px] font-bold text-blue-400 uppercase tracking-widest mb-1">Target Longitude</p>
+                                        <input type="text" id="lng" class="bg-transparent border-none p-0 text-sm font-mono font-bold w-full focus:ring-0 text-white" readonly>
+                                    </div>
+                                    <div id="dist-badge" class="px-5 py-2.5 rounded-xl text-center border bg-blue-600 border-blue-500 text-white shadow-lg min-w-[110px]">
+                                        <p class="text-[9px] font-black uppercase leading-none mb-1 opacity-70">ARP Offset</p>
+                                        <p id="live-dist" class="text-base font-bold leading-none">0.00 KM</p>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <!-- Legend -->
+                            <div class="absolute bottom-6 right-6 z-[1000] pointer-events-none">
+                                <div class="bg-white/90 backdrop-blur px-3 py-2 rounded-lg shadow-lg border border-slate-200 text-[10px] font-bold text-slate-600 uppercase tracking-widest">
+                                    Google Hybrid Map Data
+                                </div>
+                            </div>
+                        </div>
+                        <input type="text" id="location" required placeholder="ระบุชื่อพิกัดสถานที่ หรือ จุดสังเกตทางยุทธศาสตร์ *" class="input-technical shadow-sm">
+                    </div>
+
+                    <!-- Evidence Upload Section -->
+                    <div class="space-y-6 pt-6 border-t border-slate-100">
+                        <h3 class="text-[12px] font-black text-slate-400 uppercase tracking-[0.3em] flex items-center gap-3">
+                            <i data-lucide="paperclip" class="w-5 h-5 text-blue-600"></i> แนบหลักฐานรูปภาพหรือวิดีโอ
+                        </h3>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                            <div onclick="document.getElementById('evidenceInput').click()" class="h-48 border-2 border-dashed border-slate-200 rounded-[2rem] flex flex-col items-center justify-center gap-4 cursor-pointer hover:bg-slate-50 hover:border-blue-400 transition-all relative overflow-hidden group text-center">
+                                <div id="filePreview" class="absolute inset-0 hidden">
+                                    <img id="previewImg" class="w-full h-full object-cover" src="" alt="Preview">
+                                    <div id="previewVideoIcon" class="w-full h-full bg-slate-900 flex items-center justify-center text-white hidden">
+                                        <i data-lucide="video" class="w-12 h-12"></i>
+                                    </div>
+                                </div>
+                                <div id="uploadPrompt" class="flex flex-col items-center gap-2 text-slate-400">
+                                    <i data-lucide="image-plus" class="w-10 h-10"></i>
+                                    <p class="text-sm font-bold uppercase tracking-widest">คลิกเพื่อแนบหลักฐาน</p>
+                                </div>
+                                <input type="file" id="evidenceInput" accept="image/*,video/*" class="hidden" onchange="handleFileSelect(event)">
+                            </div>
+                            <textarea id="note" rows="5" placeholder="บันทึกลักษณะพฤติกรรมเป้าหมาย..." class="input-technical resize-none p-5 bg-slate-50/50"></textarea>
+                        </div>
+                    </div>
+
+                    <button type="submit" class="w-full py-6 bg-blue-800 hover:bg-blue-900 text-white font-black rounded-[2rem] shadow-2xl transition-all flex justify-center items-center gap-4 text-2xl uppercase tracking-widest active:scale-95">
+                        <i data-lucide="check-circle" class="w-8 h-8"></i> ยืนยันการส่งรายงาน
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- TAB: STATISTICS (Admin Access Only) -->
+        <div id="tab-stats" class="hidden-tab space-y-10 animate-in fade-in duration-500">
+            
+            <!-- NEW: Time Period Statistics -->
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
+                <div class="bg-white p-5 rounded-[1.5rem] shadow-sm border border-slate-100 group hover:-translate-y-1 transition-all">
+                    <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">วันนี้</p>
+                    <p id="stat-today" class="text-3xl font-black text-blue-600">0</p>
+                </div>
+                <div class="bg-white p-5 rounded-[1.5rem] shadow-sm border border-slate-100 group hover:-translate-y-1 transition-all">
+                    <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">7 วันล่าสุด</p>
+                    <p id="stat-7days" class="text-3xl font-black text-blue-600">0</p>
+                </div>
+                <div class="bg-white p-5 rounded-[1.5rem] shadow-sm border border-slate-100 group hover:-translate-y-1 transition-all">
+                    <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">30 วันล่าสุด</p>
+                    <p id="stat-30days" class="text-3xl font-black text-blue-600">0</p>
+                </div>
+                <div class="bg-white p-5 rounded-[1.5rem] shadow-sm border border-slate-100 group hover:-translate-y-1 transition-all">
+                    <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">ปีปัจจุบัน</p>
+                    <p id="stat-year" class="text-3xl font-black text-blue-600">0</p>
+                </div>
+            </div>
+
+            <!-- Existing KPIs -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 text-center">
+                <div class="bg-white p-7 rounded-[2rem] shadow-sm border border-slate-100 border-b-4 border-b-blue-600">
+                    <p class="text-[12px] font-black text-slate-400 uppercase tracking-widest mb-2">เคสรายงานสะสม</p>
+                    <p id="stat-total" class="text-5xl font-black text-slate-800">0</p>
+                </div>
+                <div class="bg-white p-7 rounded-[2rem] shadow-sm border border-slate-100 border-b-4 border-b-red-600">
+                    <p class="text-[12px] font-black text-red-500 uppercase tracking-widest mb-2">NFZ Critical (9KM)</p>
+                    <p id="stat-restricted" class="text-5xl font-black text-red-600">0</p>
+                </div>
+                <div class="bg-white p-7 rounded-[2rem] shadow-sm border border-slate-100 border-b-4 border-b-emerald-500">
+                    <p class="text-[12px] font-black text-slate-400 uppercase tracking-widest mb-2">รวมจำนวนลำที่พบ</p>
+                    <p id="stat-units" class="text-5xl font-black text-slate-800">0</p>
+                </div>
+            </div>
+
+            <div class="bg-white p-8 rounded-[2.5rem] shadow-sm border border-slate-100">
+                <h3 class="font-black text-slate-800 uppercase text-sm tracking-[0.2em] mb-8 flex items-center gap-3">
+                    <i data-lucide="zap" class="text-orange-500 w-5 h-5"></i> การจำแนกพื้นที่พิกัดรัศมี 9 กม.
+                </h3>
+                <div class="relative h-8 w-full bg-slate-100 rounded-full overflow-hidden flex mb-8 p-1 shadow-inner">
+                    <div id="bar-restricted" class="h-full bg-red-500 rounded-full transition-all duration-1000 border-r-4 border-white/20" style="width: 0%"></div>
+                    <div id="bar-outer" class="h-full bg-blue-500 rounded-full transition-all duration-1000" style="width: 0%"></div>
+                </div>
+                <div id="stats-summary" class="grid grid-cols-1 md:grid-cols-2 gap-6 text-base font-bold uppercase tracking-tight"></div>
+            </div>
+
+            <div class="space-y-4">
+                <h3 class="font-black text-slate-800 uppercase text-sm tracking-widest flex items-center gap-3 px-1">
+                    <i data-lucide="list" class="text-blue-900 w-5 h-5"></i> รายงานทั้งหมด (Admin Only)
+                </h3>
+                <div id="reports-list" class="space-y-4"></div>
+            </div>
+        </div>
+    </main>
+
+    <!-- ADMIN LOGIN MODAL -->
+    <div id="login-modal" class="fixed inset-0 z-[5000] hidden items-center justify-center glass-modal p-4">
+        <div class="bg-white w-full max-w-md rounded-[3rem] shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-200">
+            <div class="bg-[#1E293B] p-10 text-center">
+                <div class="inline-flex p-4 bg-blue-600 rounded-2xl shadow-xl mb-6">
+                    <i data-lucide="lock" class="w-10 h-10 text-white"></i>
+                </div>
+                <h2 class="text-3xl font-bold text-white uppercase tracking-widest">Admin Authorization</h2>
+                <p class="text-blue-400 text-xs font-bold mt-2 uppercase tracking-widest">จำกัดสิทธิ์เฉพาะส่วนปฏิบัติการ กองบิน 5</p>
+            </div>
+            <div class="p-10 space-y-8">
+                <div class="space-y-3">
+                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-2">User ID</label>
+                    <input type="text" id="login-user" class="input-technical bg-slate-50" placeholder="admin_wing5">
+                </div>
+                <div class="space-y-3">
+                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-2">Secure Password</label>
+                    <input type="password" id="login-pass" class="input-technical bg-slate-50" placeholder="••••••••••••">
+                </div>
+                <div id="login-error" class="hidden text-red-600 text-xs font-bold text-center bg-red-50 py-3 rounded-xl border border-red-100 uppercase tracking-tighter">
+                    Credentials Unauthorized
+                </div>
+                <button onclick="handleLogin()" class="w-full py-5 bg-blue-600 hover:bg-blue-700 text-white font-black rounded-2xl shadow-2xl transition-all uppercase tracking-widest active:scale-95">
+                    Grant Authorization
+                </button>
+                <button onclick="closeLogin()" class="w-full text-slate-400 text-xs font-bold uppercase tracking-widest hover:text-slate-600 transition-colors">
+                    Back to Entry Form
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- MISSION CONFIG ---
+        const ADMIN_CRED = { user: 'admin_wing5', pass: 'wing5report' };
+        let isLoggedIn = false;
+
+        // --- CAAT ARP COORDINATES (VTBP - Wing 5) ---
+        const WING5_CENTER = { lat: 11.785210, lng: 99.814520 };
+        const RESTRICTED_RADIUS_KM = 9.0;
+
+        let map, targetMarker, nfzCircle, evidenceData = null;
+        let reports = JSON.parse(localStorage.getItem('drone_reports_wing5_secure')) || [];
+
+        window.onload = () => {
+            lucide.createIcons();
+            setDefaultValues();
+            initMap();
+            renderReports();
+        };
+
+        function setDefaultValues() {
+            document.getElementById('date').value = new Date().toISOString().split('T')[0];
+            document.getElementById('time').value = new Date().toTimeString().slice(0, 5);
+            updateCoordsUI(WING5_CENTER.lat, WING5_CENTER.lng);
+        }
+
+        // --- Auth Engine ---
+        function handleLogin() {
+            const user = document.getElementById('login-user').value;
+            const pass = document.getElementById('login-pass').value;
+            const errorEl = document.getElementById('login-error');
+
+            if (user === ADMIN_CRED.user && pass === ADMIN_CRED.pass) {
+                isLoggedIn = true;
+                document.getElementById('admin-indicator').classList.remove('hidden');
+                document.getElementById('admin-indicator').classList.add('flex');
+                document.getElementById('login-modal').classList.add('hidden');
+                document.getElementById('login-modal').classList.remove('flex');
+                errorEl.classList.add('hidden');
+                completeTabSwitch('stats');
+                showNotification('success', 'Admin Access Granted');
+            } else {
+                errorEl.classList.remove('hidden');
+                setTimeout(() => errorEl.classList.add('hidden'), 3000);
+            }
+        }
+
+        function logout() {
+            isLoggedIn = false;
+            document.getElementById('admin-indicator').classList.add('hidden');
+            document.getElementById('admin-indicator').classList.remove('flex');
+            switchTab('report');
+            showNotification('success', 'Operational Session Closed');
+        }
+
+        function closeLogin() {
+            document.getElementById('login-modal').classList.add('hidden');
+            document.getElementById('login-modal').classList.remove('flex');
+            switchTab('report');
+        }
+
+        // --- Google Maps Hybrid (Using Leaflet Wrapper for Real Visuals) ---
+        function initMap() {
+            // ใช้ Leaflet แต่โหลด Tiles ของ Google Maps (Hybrid Mode)
+            map = L.map('map', {
+                center: [WING5_CENTER.lat, WING5_CENTER.lng],
+                zoom: 14,
+                zoomControl: false
+            });
+
+            // Google Hybrid Tile Layer (Satellite + Labels)
+            L.tileLayer('http://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',{
+                maxZoom: 20,
+                subdomains:['mt0','mt1','mt2','mt3']
+            }).addTo(map);
+
+            // วงกลมเขตหวงห้าม 9 กม. (Fixed)
+            nfzCircle = L.circle([WING5_CENTER.lat, WING5_CENTER.lng], {
+                radius: RESTRICTED_RADIUS_KM * 1000,
+                color: '#ef4444',
+                weight: 2,
+                fillColor: '#ef4444',
+                fillOpacity: 0.15,
+                className: 'nfz-pulse'
+            }).addTo(map).bindPopup("<b>NFZ 9KM (CAAT Standard)</b><br>ศูนย์กลางกองบิน 5");
+
+            // หมุดอ้างอิงสนามบิน (ARP)
+            L.circleMarker([WING5_CENTER.lat, WING5_CENTER.lng], {
+                radius: 6,
+                fillColor: "#2563EB",
+                color: "#fff",
+                weight: 2,
+                opacity: 1,
+                fillOpacity: 1
+            }).addTo(map);
+
+            // หมุดสำหรับปักจุดสังเกตการณ์ (Draggable)
+            targetMarker = L.marker([WING5_CENTER.lat, WING5_CENTER.lng], {
+                draggable: true,
+                zIndexOffset: 1000
+            }).addTo(map);
+
+            // Events
+            map.on('click', (e) => {
+                updatePosition(e.latlng.lat, e.latlng.lng);
+            });
+
+            targetMarker.on('drag', (e) => {
+                updatePosition(e.target.getLatLng().lat, e.target.getLatLng().lng);
+            });
+        }
+
+        function updatePosition(lat, lng) {
+            targetMarker.setLatLng([lat, lng]);
+            updateCoordsUI(lat, lng);
+        }
+
+        function updateCoordsUI(lat, lng) {
+            document.getElementById('lat').value = lat.toFixed(6);
+            document.getElementById('lng').value = lng.toFixed(6);
+            const dist = calculateDistance(WING5_CENTER.lat, WING5_CENTER.lng, lat, lng);
+            document.getElementById('live-dist').innerText = dist.toFixed(2) + " KM";
+            
+            const badge = document.getElementById('dist-badge');
+            if (dist <= RESTRICTED_RADIUS_KM) {
+                badge.className = "px-5 py-2.5 rounded-xl text-center border bg-red-600 border-red-500 text-white shadow-lg animate-pulse";
+            } else {
+                badge.className = "px-5 py-2.5 rounded-xl text-center border bg-blue-600 border-blue-500 text-white shadow-lg";
+            }
+        }
+
+        // --- Search Functionality ---
+        async function searchLocation() {
+            const query = document.getElementById('mapSearch').value;
+            if(!query) return;
+            
+            showNotification('success', 'Searching...');
+            try {
+                const response = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${query}`);
+                const data = await response.json();
+                if(data && data.length > 0) {
+                    const lat = parseFloat(data[0].lat);
+                    const lon = parseFloat(data[0].lon);
+                    updatePosition(lat, lon);
+                    map.setView([lat, lon], 15);
+                    document.getElementById('location').value = data[0].display_name.split(',')[0];
+                } else {
+                    showNotification('error', 'ไม่พบสถานที่นี้');
+                }
+            } catch (e) {
+                showNotification('error', 'การค้นหาขัดข้อง');
+            }
+        }
+
+        // --- Core Logic ---
+        function switchTab(tab) {
+            if (tab === 'stats' && !isLoggedIn) {
+                document.getElementById('login-modal').classList.remove('hidden');
+                document.getElementById('login-modal').classList.add('flex');
+                return;
+            }
+            completeTabSwitch(tab);
+        }
+
+        function completeTabSwitch(tab) {
+            const reportTab = document.getElementById('tab-report');
+            const statsTab = document.getElementById('tab-stats');
+            const btnReport = document.getElementById('btn-report');
+            const btnStats = document.getElementById('btn-stats');
+
+            if (tab === 'report') {
+                reportTab.classList.remove('hidden-tab');
+                statsTab.classList.add('hidden-tab');
+                btnReport.classList.add('tab-active');
+                btnStats.classList.remove('tab-active');
+                setTimeout(() => map.invalidateSize(), 200);
+            } else {
+                reportTab.classList.add('hidden-tab');
+                statsTab.classList.remove('hidden-tab');
+                btnStats.classList.add('tab-active');
+                btnReport.classList.remove('tab-active');
+                renderReports();
+            }
+        }
+
+        function setCategory(cat) {
+            currentCategory = cat;
+            document.getElementById('cat-drone').className = cat === 'โดรน' ? "flex-1 flex items-center justify-center gap-4 p-4 rounded-2xl border-2 transition-all font-bold text-lg border-blue-600 bg-blue-50 text-blue-800 shadow-md" : "flex-1 flex items-center justify-center gap-4 p-4 rounded-2xl border-2 transition-all font-bold text-lg border-slate-100 bg-slate-50 text-slate-400";
+            document.getElementById('cat-aircraft').className = cat === 'อากาศยาน' ? "flex-1 flex items-center justify-center gap-4 p-4 rounded-2xl border-2 transition-all font-bold text-lg border-blue-600 bg-blue-50 text-blue-800 shadow-md" : "flex-1 flex items-center justify-center gap-4 p-4 rounded-2xl border-2 transition-all font-bold text-lg border-slate-100 bg-slate-50 text-slate-400";
+        }
+
+        function calculateDistance(lat1, lon1, lat2, lon2) {
+            const R = 6371;
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(dLat/2) * Math.sin(dLat/2) + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon/2) * Math.sin(dLon/2);
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+        }
+
+        document.getElementById('reportForm').onsubmit = (e) => {
+            e.preventDefault();
+            const lat = parseFloat(document.getElementById('lat').value);
+            const lng = parseFloat(document.getElementById('lng').value);
+            const dist = calculateDistance(WING5_CENTER.lat, WING5_CENTER.lng, lat, lng);
+
+            const newReport = {
+                id: Date.now(),
+                category: currentCategory,
+                firstName: document.getElementById('firstName').value,
+                lastName: document.getElementById('lastName').value,
+                location: document.getElementById('location').value,
+                lat: lat, lng: lng, distance: dist,
+                count: parseInt(document.getElementById('count').value),
+                date: document.getElementById('date').value,
+                time: document.getElementById('time').value,
+                note: document.getElementById('note').value,
+                evidence: evidenceData
+            };
+
+            reports.unshift(newReport);
+            localStorage.setItem('drone_reports_wing5_secure', JSON.stringify(reports));
+            showNotification('success', 'บันทึกรายงานเหตุการณ์สำเร็จ');
+            
+            // Reset
+            document.getElementById('location').value = '';
+            document.getElementById('note').value = '';
+            document.getElementById('evidenceInput').value = '';
+            document.getElementById('uploadPrompt').classList.remove('hidden');
+            document.getElementById('filePreview').classList.add('hidden');
+            evidenceData = null;
+            setTimeout(() => switchTab('stats'), 800);
+        };
+
+        function renderReports() {
+            const list = document.getElementById('reports-list');
+            const totalEl = document.getElementById('stat-total');
+            const restrictedEl = document.getElementById('stat-restricted');
+            const unitsEl = document.getElementById('stat-units');
+            const barRestricted = document.getElementById('bar-restricted');
+            const barOuter = document.getElementById('bar-outer');
+            
+            // Time Stats Elements
+            const statToday = document.getElementById('stat-today');
+            const stat7Days = document.getElementById('stat-7days');
+            const stat30Days = document.getElementById('stat-30days');
+            const statYear = document.getElementById('stat-year');
+
+            let restrictedCount = 0;
+            let totalUnits = 0;
+            
+            // Counters for time periods
+            let countToday = 0;
+            let count7Days = 0;
+            let count30Days = 0;
+            let countYear = 0;
+
+            const now = new Date();
+            now.setHours(0,0,0,0);
+
+            list.innerHTML = reports.length ? '' : '<div class="bg-white p-16 rounded-[2rem] border-2 border-dashed border-slate-100 text-center text-slate-300 font-bold uppercase tracking-widest text-sm">ยังไม่มีรายงานเข้าระบบ</div>';
+
+            reports.forEach(r => {
+                const isCrit = r.distance <= RESTRICTED_RADIUS_KM;
+                if (isCrit) restrictedCount++;
+                totalUnits += r.count;
+
+                // Time Logic
+                const parts = r.date.split('-');
+                const rDate = new Date(parts[0], parts[1]-1, parts[2]);
+                const diffTime = now - rDate;
+                const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+                if (diffDays === 0) countToday++;
+                if (diffDays >= 0 && diffDays <= 7) count7Days++;
+                if (diffDays >= 0 && diffDays <= 30) count30Days++;
+                if (rDate.getFullYear() === now.getFullYear()) countYear++;
+
+                const card = `
+                    <div class="bg-white rounded-[2rem] shadow-sm border overflow-hidden transition-all ${isCrit ? 'border-red-100 bg-red-50/10' : 'border-slate-100'} p-6 flex flex-col md:flex-row gap-6">
+                        <div class="w-full md:w-32 h-24 bg-slate-100 rounded-2xl flex items-center justify-center shrink-0 border relative overflow-hidden shadow-inner">
+                            ${r.evidence && r.evidence.type === 'image' ? `<img src="${r.evidence.data}" class="w-full h-full object-cover">` : `<i data-lucide="${r.category === 'โดรน' ? 'radio' : 'plane'}" class="text-slate-300"></i>`}
+                            <span class="absolute bottom-1 right-1 text-[9px] font-black px-2 py-0.5 ${isCrit ? 'bg-red-600' : 'bg-blue-600'} text-white rounded">${r.distance.toFixed(2)} KM</span>
+                        </div>
+                        <div class="flex-1 min-w-0">
+                            <div class="flex justify-between items-start mb-2">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="px-2 py-0.5 rounded text-[10px] font-black uppercase border ${r.category === 'โดรน' ? 'bg-purple-100 text-purple-700' : 'bg-emerald-100 text-emerald-700'}">${r.category}</span>
+                                    ${isCrit ? '<span class="bg-red-600 text-white px-2 py-0.5 rounded text-[10px] font-black animate-pulse uppercase">Critical NFZ</span>' : ''}
+                                    <h4 class="text-base font-bold text-slate-800">${r.location}</h4>
+                                </div>
+                                <button onclick="deleteReport(${r.id})" class="text-slate-300 hover:text-red-500 transition-colors"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                            </div>
+                            <p class="text-sm text-slate-500 line-clamp-1 italic mb-3 font-normal">"${r.note || 'ไม่มีหมายเหตุ'}"</p>
+                            <div class="flex flex-wrap gap-x-6 gap-y-1 text-[11px] font-bold text-slate-400 uppercase tracking-tight pt-2 border-t border-slate-50">
+                                <span>${r.date} | ${r.time} น.</span>
+                                <span class="${isCrit ? 'text-red-600 font-bold' : 'text-blue-600'}">${r.lat.toFixed(4)}, ${r.lng.toFixed(4)}</span>
+                                <span class="text-slate-600">โดย: ${r.firstName}</span>
+                            </div>
+                        </div>
+                    </div>
+                `;
+                list.innerHTML += card;
+            });
+
+            // Update DOM Stats
+            totalEl.innerText = reports.length;
+            restrictedEl.innerText = restrictedCount;
+            unitsEl.innerText = totalUnits;
+            
+            statToday.innerText = countToday;
+            stat7Days.innerText = count7Days;
+            stat30Days.innerText = count30Days;
+            statYear.innerText = countYear;
+
+            const perc = reports.length ? (restrictedCount / reports.length) * 100 : 0;
+            barRestricted.style.width = `${perc}%`;
+            barOuter.style.width = `${100 - perc}%`;
+            
+            document.getElementById('stats-summary').innerHTML = `
+                <div class="p-8 bg-red-50 rounded-[2rem] border border-red-100 flex flex-col gap-1">
+                    <p class="text-[11px] uppercase text-red-600 tracking-widest">In Restricted Zone</p>
+                    <p class="text-3xl">${perc.toFixed(1)}%</p>
+                </div>
+                <div class="p-8 bg-blue-50 rounded-[2rem] border border-blue-100 flex flex-col gap-1">
+                    <p class="text-[11px] uppercase text-blue-600 tracking-widest">Outer Buffer Zone</p>
+                    <p class="text-3xl">${(100-perc).toFixed(1)}%</p>
+                </div>
+            `;
+            lucide.createIcons();
+        }
+
+        function handleFileSelect(event) {
+            const file = event.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    evidenceData = { type: file.type.startsWith('image') ? 'image' : 'video', data: e.target.result, name: file.name };
+                    document.getElementById('uploadPrompt').classList.add('hidden');
+                    document.getElementById('filePreview').classList.remove('hidden');
+                    if (evidenceData.type === 'image') document.getElementById('previewImg').src = evidenceData.data;
+                    else document.getElementById('previewVideoIcon').classList.remove('hidden');
+                };
+                reader.readAsDataURL(file);
+            }
+        }
+
+        function deleteReport(id) {
+            if (confirm('ยืนยันการลบข้อมูลถาวร?')) {
+                reports = reports.filter(r => r.id !== id);
+                localStorage.setItem('drone_reports_wing5_secure', JSON.stringify(reports));
+                renderReports();
+            }
+        }
+
+        function getCurrentLocation() {
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(pos => {
+                    const latlng = [pos.coords.latitude, pos.coords.longitude];
+                    targetMarker.setLatLng(latlng);
+                    map.setView(latlng, 15);
+                    updateCoordsUI(pos.coords.latitude, pos.coords.longitude);
+                    showNotification('success', 'GPS Synced');
+                });
+            }
+        }
+
+        function showNotification(type, msg) {
+            const notif = document.getElementById('notification');
+            notif.classList.remove('hidden');
+            notif.classList.add('flex');
+            document.getElementById('notif-message').innerText = msg;
+            document.getElementById('notif-icon').innerHTML = `<i data-lucide="${type === 'success' ? 'check-circle' : 'alert-triangle'}" class="${type === 'success' ? 'text-green-500' : 'text-red-500'} w-6 h-6"></i>`;
+            lucide.createIcons();
+            setTimeout(() => {
+                notif.classList.add('hidden');
+                notif.classList.remove('flex');
+            }, 3000);
+        }
+    </script>
+</body>
+</html>
